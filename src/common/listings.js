@@ -310,10 +310,13 @@ function robotSeenAt(g) {
 const UNOPENED_SINCE = Date.UTC(2026, 10, 4);
 
 // Annonce du robot pas encore ouverte : arrivée après UNOPENED_SINCE, toujours en ligne, jamais
-// cliquée (`track.opened`), ni déjà vue par Nathan sur le site de l'annonce (`seenUrls`).
+// cliquée (`track.opened`), ni écartée, ni déjà vue par Nathan sur le site de l'annonce (`seenUrls`).
 function isUnopened(g, track, { since = UNOPENED_SINCE, seenUrls = null } = {}) {
   if (g.listings.every((l) => l.removedAt)) return false;
   if (track && track.opened) return false;
+  // Écartée : son point est masqué avec les écartées, elle ne doit pas compter comme nouveauté
+  // (le bandeau annonçait des annonces jaunes introuvables sur la carte, 14/12/2026).
+  if (track && track.status === 'ecarte') return false;
   if (seenUrls && g.listings.some((l) => seenUrls.has(urlKey(l.url)))) return false;
   return robotSeenAt(g) >= since;
 }

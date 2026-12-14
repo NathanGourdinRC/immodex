@@ -246,6 +246,8 @@ test('annonce jaune : arrivée par le robot depuis le 4 novembre, jamais ouverte
   assert.equal(robotSeenAt(fresh), NOW - DAY);
   assert.equal(isUnopened(fresh, undefined), true);
   assert.equal(isUnopened(fresh, { status: 'favori' }), true);
+  // Écartée (même sans l'avoir ouverte) : son point est masqué, elle n'est plus une nouveauté.
+  assert.equal(isUnopened(fresh, { status: 'ecarte' }), false);
   // Un clic suffit, sur n'importe quel appareil (suivi synchronisé).
   assert.equal(isUnopened(fresh, { opened: NOW }), false);
   // Déjà ouverte sur le site de l'agence (annonce vue dans le navigateur) : pas jaune.
