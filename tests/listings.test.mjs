@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupListings, statusOf, listingFacts, trackingKeyOf, linkedKeys, groupUrls, negotiation, negotiationText, saleOf, shortPrice, placeOf, probablePlaceOf, fetchListings, needsPlace, isIncomplete, isUnopened, robotSeenAt, UNOPENED_SINCE } from '../src/common/listings.js';
+import { groupListings, statusOf, listingFacts, trackingKeyOf, linkedKeys, groupUrls, negotiation, negotiationText, saleOf, shortPrice, placeOf, probablePlaceOf, fetchListings, needsPlace, isIncomplete, isUnopened, robotSeenAt, UNOPENED_SINCE, mergeCopies } from '../src/common/listings.js';
 import { handleListings } from '../api/listings.js';
 import { fakeRedis } from './helpers/fake-redis.mjs';
 
@@ -564,4 +564,41 @@ test('même source : une annonce reliée au DPE du groupe n’en chasse pas les 
     mk('leboncoin', 5, { price: 345000 }),
   ];
   for (const order of [listings, [...listings].reverse()]) assert.equal(groupListings(order).length, 1);
+});
+
+test('annonce vue depuis plusieurs communes : une seule copie, rangée dans sa vraie commune', () => {
+  const communes = [
+    { code: '59636', nom: 'Wambrechies', codesPostaux: ['59118'] },
+    { code: '59360', nom: 'Lompret', codesPostaux: ['59840'] },
+    { code: '59378', nom: 'Marcq-en-Barœul', codesPostaux: ['59700'] },
+  ];
+  const id = 'paruvendu:/immobilier/vente/maison/1';
+  const url = 'https://www.paruvendu.fr/immobilier/vente/maison/1';
+  const copy = (o) => base({ id, source: 'paruvendu', url, postal: '59118', city: 'Wambrechies', surface: 100, ...o });
+  // Copie de Lompret : adresse sûre trouvée ; copie de Marcq : simple piste, vue plus tôt.
+  const lompret = copy({ insee: '59360', address: '6 Rue X 59118 Wambrechies', addressConfidence: 'haute', firstSeen: NOW - 5 * DAY });
+  const marcq = copy({ insee: '59378', leads: [{ address: '8 Rue X' }], firstSeen: NOW - 9 * DAY });
+  const other = base({ id: 'orpi:/a', source: 'orpi', url: 'https://www.orpi.com/a', insee: '59360' });
+  const out = mergeCopies([marcq, other, lompret], communes);
+  assert.equal(out.length, 2);
+  const merged = out.find((l) => l.id === id);
+  // La copie la plus renseignée gagne, rangée dans la commune de son code postal.
+  assert.equal(merged.address, '6 Rue X 59118 Wambrechies');
+  assert.equal(merged.insee, '59636');
+  // Première vue : la plus ancienne des copies.
+  assert.equal(merged.firstSeen, NOW - 9 * DAY);
+  assert.equal(groupListings(out).length, 2);
+  // Code postal partagé par deux communes de la recherche : le nom de la ville tranche.
+  const shared = [
+    { code: '59360', nom: 'Lompret', codesPostaux: ['59840'] },
+    { code: '59599', nom: 'Verlinghem', codesPostaux: ['59237', '59840'] },
+  ];
+  const [v] = mergeCopies([copy({ insee: '59360', postal: '59840', city: 'verlinghem' })], shared);
+  assert.equal(v.insee, '59599');
+  // Commune hors de la recherche (Pérenchies, 59840 comme Lompret) : la copie garde sa commune.
+  const [p] = mergeCopies([copy({ insee: '59360', postal: '59840', city: 'Pérenchies' }), copy({ insee: '59378', postal: '59840', city: 'Pérenchies' })], communes);
+  assert.equal(p.insee, '59360');
+  // Copie encore en ligne ailleurs : le bien n'est pas retiré.
+  const [live] = mergeCopies([copy({ insee: '59360', removedAt: NOW }), copy({ insee: '59378' })], communes);
+  assert.equal(live.removedAt, null);
 });

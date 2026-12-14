@@ -6,7 +6,7 @@
 // Un bien sans adresse retrouvée montre ses pistes d'adresse, que Nathan vérifie (leads.js).
 // S'il lui manque un critère demandé par la recherche, il est masqué : un bouton le remontre.
 import { checkCriteria, trackingKey, returnedByPrice } from '../common/zones.js';
-import { groupListings, listingFacts, statusOf, isUnopened, trackingKeyOf, linkedKeys, groupUrls, urlKey, saleOf, negotiation, negotiationText, placeOf, probablePlaceOf, needsPlace, isIncomplete, SOURCE_LABELS } from '../common/listings.js';
+import { groupListings, mergeCopies, listingFacts, statusOf, isUnopened, trackingKeyOf, linkedKeys, groupUrls, urlKey, saleOf, negotiation, negotiationText, placeOf, probablePlaceOf, needsPlace, isIncomplete, SOURCE_LABELS } from '../common/listings.js';
 import { nearestSales, isComparable } from '../common/sectors.js';
 import { loadSearchSales } from './sector-layer.js';
 import { classLine } from '../common/energy-text.js';
@@ -148,7 +148,8 @@ async function loadAnnonces(ctx, body) {
     // Pas d'annonces vues : les clés des annonces du robot suffisent.
   }
   if (!isCurrent()) return;
-  const passing = groupListings(data.listings || [])
+  // Une carte par annonce : les copies vues depuis d'autres communes sont réunies (mergeCopies).
+  const passing = groupListings(mergeCopies(data.listings || [], search.communes))
     .map((g) => {
       const f = listingFacts(g);
       return { g, f, st: statusOf(g, previousVisit, now), check: checkCriteria(f, search) };

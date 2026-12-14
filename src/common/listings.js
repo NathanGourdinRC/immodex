@@ -15,6 +15,43 @@ async function fetchListings(codes, { fetchImpl = fetch } = {}) {
   return res.json();
 }
 
+// Une même annonce est enregistrée par le robot une fois par commune dont il lit la page : ParuVendu
+// montre aussi les biens des communes voisines (une maison de Wambrechies vue depuis Lompret, Marcq,
+// La Madeleine…). Le Fil en faisait une carte par copie, chacune titrée du nom de la commune lue et
+// jamais réunie aux autres sites (communes différentes = biens différents). On garde une copie par
+// annonce : la plus renseignée (adresse sûre, piste, page lue), rangée dans la commune de son code
+// postal ; le nom de la ville tranche quand deux communes de la recherche partagent ce code.
+const nameKey = (s) => addressKey(s).replace(/œ/g, 'oe').replace(/[^a-z0-9]+/g, ' ').trim();
+const copyScore = (l) =>
+  (l.addressConfidence === 'haute' ? 8 : l.address ? 6 : 0) + (l.leads && l.leads.length ? 2 : 0) + (l.detail ? 1 : 0);
+function homeCommune(l, communes) {
+  if (!l.postal) return l.insee;
+  const withPostal = communes.filter((c) => (c.codesPostaux || []).map(String).includes(String(l.postal)));
+  const byName = l.city ? withPostal.find((c) => nameKey(c.nom) === nameKey(l.city)) : null;
+  if (byName) return byName.code;
+  if (withPostal.some((c) => c.code === l.insee)) return l.insee;
+  return withPostal.length === 1 ? withPostal[0].code : l.insee;
+}
+function mergeCopies(listings, communes = []) {
+  const byId = new Map();
+  for (const l of listings) {
+    const k = l.id || l.url;
+    if (!byId.has(k)) byId.set(k, []);
+    byId.get(k).push(l);
+  }
+  return [...byId.values()].map((copies) => {
+    const best = copies.reduce((a, b) => (copyScore(b) > copyScore(a) || (copyScore(b) === copyScore(a) && (b.lastSeen || 0) > (a.lastSeen || 0)) ? b : a));
+    const live = copies.some((c) => !c.removedAt);
+    return {
+      ...best,
+      insee: homeCommune(best, communes),
+      firstSeen: Math.min(...copies.map((c) => c.firstSeen)),
+      lastSeen: Math.max(...copies.map((c) => c.lastSeen || 0)) || best.lastSeen,
+      removedAt: live ? null : Math.max(...copies.map((c) => c.removedAt)),
+    };
+  });
+}
+
 // Adresse comparable : sans accents, sans majuscules, espaces réduits.
 const addressKey = (a) =>
   String(a || '')
@@ -409,4 +446,4 @@ function negotiationText(n) {
   return `Écart médian entre le premier prix relevé et le prix signé : ${n.median} % (${n.count} ventes reliées${how}). Le prix affiché comprend souvent les honoraires d’agence, que le prix de l’acte n’inclut pas.`;
 }
 
-export { LISTINGS_ENDPOINT, SOURCE_LABELS, UNOPENED_SINCE, addressKey, placeOf, probablePlaceOf, needsPlace, isIncomplete, urlKey, trackingKeyOf, linkedKeys, groupUrls, saleOf, negotiation, negotiationText, shortPrice, fetchListings, groupListings, listingFacts, statusOf, robotSeenAt, isUnopened, sameProperty };
+export { LISTINGS_ENDPOINT, SOURCE_LABELS, UNOPENED_SINCE, addressKey, placeOf, probablePlaceOf, needsPlace, isIncomplete, urlKey, trackingKeyOf, linkedKeys, groupUrls, saleOf, negotiation, negotiationText, shortPrice, fetchListings, groupListings, listingFacts, statusOf, robotSeenAt, isUnopened, sameProperty, mergeCopies };
